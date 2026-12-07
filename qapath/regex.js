@@ -5,6 +5,95 @@ const VALID_FLAGS = /^[dgimsuyv]*$/;
 const MAX_MATCHES = 500;
 
 /**
+ * Explain a regular expression as a sequence of source tokens.
+ * Unknown syntax is deliberately preserved as a literal token.
+ * @param {string} pattern
+ * @returns {{ token: string, explanation: string }[]}
+ */
+export function explainRegex(pattern) {
+  const source = String(pattern ?? "");
+  const tokens = [];
+  const add = (token, explanation) => tokens.push({ token, explanation });
+  let i = 0;
+
+  while (i < source.length) {
+    const rest = source.slice(i);
+    let m;
+    if ((m = /^\\[dDwWsS]/.exec(rest))) {
+      const meanings = { d: "a digit (0–9)", D: "a non-digit", w: "a word character (letter, digit or underscore)", W: "a non-word character", s: "a whitespace character", S: "a non-whitespace character" };
+      add(m[0], meanings[m[0][1]]); i += m[0].length; continue;
+    }
+    if ((m = /^\\[bB]/.exec(rest))) {
+      add(m[0], m[0] === "\\b" ? "a word boundary (between word and non-word characters)" : "a position that is not a word boundary"); i++; continue;
+    }
+    if ((m = /^\\[nrtfv]/.exec(rest))) {
+      const names = { n: "a newline", r: "a carriage return", t: "a tab", f: "a form feed", v: "a vertical tab" };
+      add(m[0], names[m[0][1]]); i += 2; continue;
+    }
+    if ((m = /^\\u\{[\da-fA-F]+\}|^\\u[\da-fA-F]{4}|^\\x[\da-fA-F]{2}/.exec(rest))) {
+      add(m[0], "the character represented by this Unicode/hexadecimal code"); i += m[0].length; continue;
+    }
+    if ((m = /^\\./.exec(rest))) {
+      add(m[0], `the literal character "${m[0][1]}" (escaped)`); i += 2; continue;
+    }
+    if (source[i] === "[") {
+      let j = i + 1, escaped = false;
+      for (; j < source.length; j++) {
+        if (escaped) { escaped = false; continue; }
+        if (source[j] === "\\") { escaped = true; continue; }
+        if (source[j] === "]") break;
+      }
+      if (j < source.length) {
+        const raw = source.slice(i, j + 1);
+        const negated = raw[1] === "^";
+        add(raw, `${negated ? "any character except" : "one character from"} this character class`);
+        i = j + 1; continue;
+      }
+      add("[", "the start of a character class (not closed)"); i++; continue;
+    }
+    if (source.startsWith("(?<", i) && !source.startsWith("(?<=", i) && !source.startsWith("(?<!", i)) {
+      const end = source.indexOf(">", i + 3);
+      if (end !== -1) {
+        const raw = source.slice(i, end + 1);
+        add(raw, `the start of a named capture group called "${source.slice(i + 3, end)}"`);
+        i = end + 1; continue;
+      }
+    }
+    const groups = [
+      ["(?<=", "the start of a positive lookbehind (checks what came before)"],
+      ["(?<!", "the start of a negative lookbehind (checks what did not come before)"],
+      ["(?=", "the start of a positive lookahead (checks what follows)"],
+      ["(?!", "the start of a negative lookahead (checks what does not follow)"],
+      ["(?:", "the start of a non-capturing group"],
+      ["(", "the start of a capturing group"],
+      [")", "the end of a group"],
+    ];
+    const group = groups.find(([raw]) => source.startsWith(raw, i));
+    if (group) { add(group[0], group[1]); i += group[0].length; continue; }
+    if (source[i] === "^" || source[i] === "$") {
+      add(source[i], source[i] === "^" ? "the start of the input (or line with m flag)" : "the end of the input (or line with m flag)"); i++; continue;
+    }
+    if (source[i] === ".") { add(".", "any character except line breaks (unless s flag)"); i++; continue; }
+    if (source[i] === "|") { add("|", "OR: match the expression on either side"); i++; continue; }
+    if (source[i] === "*") { add("*", "repeat the previous token zero or more times (greedy)"); i++; continue; }
+    if (source[i] === "+") { add("+", "repeat the previous token one or more times (greedy)"); i++; continue; }
+    if (source[i] === "?") { add("?", "make the previous token optional (zero or one)"); i++; continue; }
+    if (source[i] === "{") {
+      m = /^\{(\d+)(?:,(\d*))?\}(\?)?/.exec(rest);
+      if (m) {
+        const range = m[2] === undefined ? `exactly ${m[1]} times` : m[2] === "" ? `at least ${m[1]} times` : `${m[1]} to ${m[2]} times`;
+        add(m[0], `repeat the previous token ${range}${m[3] ? " (lazy)" : ""}`);
+        i += m[0].length; continue;
+      }
+    }
+    if (source[i] === "?" && source[i + 1] === "?") { add("??", "make the previous token optional, preferring fewer matches"); i += 2; continue; }
+    add(source[i], `the literal character "${source[i]}"`);
+    i++;
+  }
+  return tokens;
+}
+
+/**
  * @param {string} pattern
  * @param {string} flags
  * @param {string} text

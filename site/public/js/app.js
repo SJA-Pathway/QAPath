@@ -1,4 +1,4 @@
-import { storyToTests, validateSchema, inferSchema, testRegex, PRESETS, auditHtml } from "./lib/index.js";
+import { storyToTests, validateSchema, inferSchema, testRegex, explainRegex, PRESETS, auditHtml } from "./lib/index.js";
 import { initBoard, esc } from "./board.js";
 
 const REPO = "https://github.com/SJA-Pathway/QAPath";
@@ -86,8 +86,11 @@ const tools = {
     const r = testRegex($("#pattern").value, $("#flags").value, $("#rtext").value);
     if (!r.ok) return `<div class="err">${esc(r.error)}</div>`;
     const hl = r.segments.map((s) => (s.hit ? `<mark>${esc(s.text)}</mark>` : esc(s.text))).join("");
+    const explanation = explainRegex($("#pattern").value);
     return `<div class="score"><b>${r.matches.length}</b><span>match${r.matches.length === 1 ? "" : "es"}${r.truncated ? " (first 500)" : ""}</span></div>
       <pre class="hl">${hl}</pre>
+      <h4 class="mini-h">Pattern explained</h4>
+      <ol class="cases regex-explanation">${explanation.map((part) => `<li><code>${esc(part.token)}</code><span>${esc(part.explanation)}</span></li>`).join("")}</ol>
       ${r.matches.length ? `<div class="table-wrap"><table class="mt"><thead><tr><th>#</th><th>At</th><th>Match</th><th>Groups</th></tr></thead><tbody>${r.matches.slice(0, 50).map((m, i) => `<tr><td>${i + 1}</td><td>${m.index}</td><td><code>${esc(m.match)}</code></td><td>${Object.keys(m.named).length ? Object.entries(m.named).map(([k, v]) => `${esc(k)}=<code>${esc(v)}</code>`).join(" ") : m.groups.map((g) => `<code>${esc(g)}</code>`).join(" ") || "–"}</td></tr>`).join("")}</tbody></table></div>` : `<p class="empty">No matches. Check the flags, or try a preset.</p>`}`;
   },
   a11y() {
